@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>注音ㄎㄧㄤ猜大會 🎅 聖誕驚喜（嚇）😱 空投站</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    * { font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { background-color: #FAF6F0; color: #2B241E; overflow-x: hidden; }
+    input, select, textarea { font-size: 16px !important; }
+    .snow-container { position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; overflow: hidden; }
+    .snowflake { position: absolute; top: -10px; color: #D4AF37; opacity: 0.35; animation: fall linear infinite; }
+    @keyframes fall { to { transform: translateY(105vh) rotate(360deg); } }
+    .card-shadow { box-shadow: 0 8px 24px -4px rgba(139, 30, 30, 0.08), 0 2px 6px -1px rgba(0, 0, 0, 0.04); }
+    .btn-press:active { transform: scale(0.98); }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center">
+  <div id="snow-container" class="snow-container"></div>
+  <div id="app" class="relative z-10 w-full max-w-[480px] min-h-screen flex flex-col bg-[#FAF6F0] shadow-xl border-x border-[#E8DEC8]"></div>
+
+  <!-- 嘲諷版最後身分與地址確認 Modal -->
+  <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 px-5 backdrop-blur-xs">
+    <div class="w-full max-w-[380px] rounded-3xl bg-white p-6 shadow-2xl border-2 border-[#D4AF37]">
+      <div class="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-red-50 text-3xl">😈</div>
+      <h3 class="text-center text-xl font-black text-[#8B1E1E]">最後身分與地址確認</h3>
+      <p id="confirm-modal-text" class="mt-3 text-center text-[15px] leading-relaxed text-stone-700 font-medium"></p>
+      <div id="confirm-modal-taunt" class="mt-4 rounded-xl bg-amber-50 p-3.5 text-xs font-bold text-amber-950 border border-amber-200 leading-relaxed"></div>
+      <div class="mt-6 grid grid-cols-2 gap-3">
+        <button id="modal-cancel-btn" type="button" class="h-12 rounded-2xl border border-stone-300 bg-stone-100 font-bold text-stone-700 btn-press">手滑了，回去</button>
+        <button id="modal-confirm-btn" type="button" class="h-12 rounded-2xl bg-[#8B1E1E] font-bold text-white shadow-md btn-press">沒錯，開抽！</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="fixed top-5 left-1/2 z-50 -translate-x-1/2 hidden w-[90%] max-w-[400px] text-center rounded-2xl bg-stone-900/95 px-4 py-3 text-xs font-bold text-white shadow-xl leading-relaxed"></div>
+
+  <script>
+    // ==========================================
+    // Firebase Realtime Database 雲端設定
+    // ==========================================
+    const FIREBASE_DB_URL = 'https://xmas-gift-49cd6-default-rtdb.asia-southeast1.firebasedatabase.app';
+    const OFFICIAL_ROOM_CODE = 'XMAS26';
+
+    // 正式 7 人參加名單與注音題目
+    const OFFICIAL_ROSTER = [
+      { name: '主辦方千又', bopomofo: 'ㄌ ㄖ ㄅ ㄕ' },
+      { name: '準新娘如茵', bopomofo: 'ㄅ ㄍ ㄌ ㄩ ㄒ ㄨ' },
+      { name: '都不會胖的佳筠', bopomofo: 'ㄆ ㄌ ㄉ ㄩ ㄐ ㄉ' },
+      { name: '準新郎Jerry', bopomofo: 'ㄑ ㄆ ㄋ ㄉ ㄆ ㄨ' },
+      { name: '誰都聊得起來的慧潔', bopomofo: 'ㄏ ㄓ ㄊ' },
+      { name: '神秘客Zac', bopomofo: 'ㄐ ㄆ ㄏ ㄕ' },
+      { name: '堅強媽媽姵蓁', bopomofo: 'ㄇ ㄅ ㄒ ㄊ ㄏ ㄅ' }
+    ];
+
+    const TAUNT_QUOTES = [
+      '想要提示？想得美！平時是不是根本沒在關心人家 😏',
+      '別想偷問 AI 了，這題考驗的是你們脆弱的塑膠交情 🧊',
+      '連這幾個注音都拼不出來，你平時是不是只顧著滑手機？📱',
+      '盯著螢幕看也不會浮出提示，快轉動你生鏽的大腦吧 ⚙️',
+      '猜錯沒關係，反正卡片上要寫下你的荒謬解讀，大家等著看笑話 🤣',
+      '溫馨提醒：零提示！買錯禮物會直接榮登今年最不會看臉色獎 🏆',
+      '注音就擺在這裡了，解不出來絕對不是題目太難，是你的問題 👀',
+      '別找提示按鈕了，根本沒有做！憑實力亂猜吧 😈'
+    ];
+
+    const CONFIRM_TAUNTS = [
+      '⚠️ 連自己名字或地址都會寫錯的話，等一下的注音題目你大概也不用猜了，禮物寄丟自己負責喔 👀',
+      '⚠️ 眼睛睜大檢查「名字、手機、地址/便利商店門市」！寫錯導致禮物寄到異次元或幫別人買單，我們可不負責擦屁股 😏',
+      '⚠️ 送出瞬間 PIN 碼與配對立刻鎖死！地址或門市漏寫害小天使寄不出去，你今年就等著收空氣吧 🙃'
+    ];
+
+    // ==========================================
+    // 防呆驗證函數：手機號碼 & 地址/便利商店門市
+    // ==========================================
+    function validatePhone(rawPhone) {
+      const cleaned = rawPhone.replace(/[\s\-()]/g, '');
+      if (!cleaned) {
+        return { valid: false, msg: '手機號碼沒填，超商簡訊要寄給鬼嗎？📱' };
+      }
+      if (!/^09\d{8}$/.test(cleaned)) {
+        return { valid: false, msg: '手機格式不對喔！請輸入 09 開頭的 10 碼台灣手機號碼（例如 0912-345-678）' };
+      }
+      const formatted = `${cleaned.slice(0, 4)}-${cleaned.slice(4, 7)}-${cleaned.slice(7)}`;
+      return { valid: true, formatted };
+    }
+
+    function validateAddressOrStore(rawAddress) {
+      const addr = rawAddress.trim();
+      if (!addr) {
+        return { valid: false, msg: '收件地址/便利商店門市沒填，小天使要把禮物寄去外太空嗎？🚀' };
+      }
+      if (addr.length < 5) {
+        return { valid: false, msg: '地址或門市寫太短了啦！請寫清楚完整門市名稱或宅配地址 🧐' };
+      }
+
+      const storeRegex = /(7-?11|統一超商|全家|萊爾富|hi-?life|ok超商|ok便利|ok\b|超商|便利商店)/i;
+      if (storeRegex.test(addr)) {
+        const remainder = addr
+          .replace(/(7-?11|統一超商|全家便利商店|全家|萊爾富|hi-?life|ok便利商店|ok超商|ok|便利商店|超商|門市|店|分店|\s|[()（）])/gi, '')
+          .trim();
+        if (remainder.length < 2) {
+          return {
+            valid: false,
+            msg: '⚠️ 寫便利商店要記得給「門市名稱」喔！（例如：7-11 崇德門市，只寫 7-11 小天使會寄到崩潰 😵）'
+          };
+        }
+        return { valid: true, formatted: addr };
+      }
+
+      const addrPartRegex = /(市|縣|區|鄉|鎮|村|里|路|街|大道|段|巷|弄|號|樓|F|f)/;
+      if (!addrPartRegex.test(addr) || addr.length < 6) {
+        return {
+          valid: false,
+          msg: '⚠️ 宅配地址看起來不完整喔！請填寫含路名與門牌的完整地址，或改填「超商＋門市名稱」📦'
+        };
+      }
+
+      return { valid: true, formatted: addr };
+    }
+
+    function getRandomTaunt(excludeText = '') {
+      const pool = TAUNT_QUOTES.filter(t => t !== excludeText);
+      return pool[Math.floor(Math.random() * pool.length)];
+    }
+
+    function getRandomConfirmTaunt() {
+      return CONFIRM_TAUNTS[Math.floor(Math.random() * CONFIRM_TAUNTS.length)];
+    }
+
+    // 100% 保證無自抽、無重複的完全錯排演算法
+    function generateDerangement(names) {
+      const n = names.length;
+      if (n < 2) return {};
+      let receivers = [...names];
+      let valid = false;
+      while (!valid) {
+        for (let i = n - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [receivers[i], receivers[j]] = [receivers[j], receivers[i]];
+        }
+        valid = names.every((giver, idx) => giver !== receivers[idx]);
+      }
+      const mapping = {};
+      names.forEach((giver, idx) => { mapping[giver] = receivers[idx]; });
+      return mapping;
+    }
+
+    function createOfficialRoomData() {
+      const participants = OFFICIAL_ROSTER.map(item => ({
+        name: item.name,
+        bopomofo: item.bopomofo,
+        claimed: false,
+        pin: '',
+        phone: '',
+        address: '',
+        claimedAt: ''
+      }));
+      const assignments = generateDerangement(participants.map(p => p.name));
+      return {
+        code: OFFICIAL_ROOM_CODE,
+        title: '注音ㄎㄧㄤ猜大會 🎅 聖誕驚喜（嚇）😱 空投站',
+        budget: 'NT$ 1,000',
+        deadline: '2026-12-20',
+        adminPin: '8307',
+        participants,
+        assignments
+      };
+    }
+
+    // ==========================================
+    // Firebase REST API 讀寫函數（多人即時同步）
+    // ==========================================
+    async function fetchRoomFromFirebase(code = OFFICIAL_ROOM_CODE) {
+      const res = await fetch(`${FIREBASE_DB_URL}/rooms/${code}.json`);
+      if (!res.ok) throw new Error('Firebase 連線失敗，請檢查資料庫規則是否為測試模式');
+      let data = await res.json();
+
+      // 若資料庫尚無此房間資料，自動初始化並寫入雲端鎖定錯排
+      if (!data || !data.participants) {
+        data = createOfficialRoomData();
+        data.code = code;
+        await saveFullRoomToFirebase(data);
+      } else if (!Array.isArray(data.participants)) {
+        data.participants = Object.values(data.participants);
+      }
+      return data;
+    }
+
+    async function saveFullRoomToFirebase(room) {
+      const res = await fetch(`${FIREBASE_DB_URL}/rooms/${room.code}.json`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(room)
+      });
+      if (!res.ok) throw new Error('寫入雲端資料庫失敗');
+      return await res.json();
+    }
+
+    // 精準更新單一參加者節點，避免多人同時送出時互相覆蓋
+    async function patchParticipantInFirebase(code, idx, partialData) {
+      const res = await fetch(`${FIREBASE_DB_URL}/rooms/${code}/participants/${idx}.json`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(partialData)
+      });
+      if (!res.ok) throw new Error('更新參加者資料失敗');
+      return await res.json();
+    }
+
+    let state = {
+      view: 'landing',
+      activeTab: 'draw',
+      roomCode: OFFICIAL_ROOM_CODE,
+      roomData: null,
+      loading: true,
+      syncError: '',
+      loggedInUser: null,
+      pendingClaim: null,
+      currentTaunt: getRandomTaunt()
+    };
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.add('hidden'), 3400);
+    }
+
+    async function syncAndRender(showSpinner = false) {
+      if (showSpinner) {
+        state.loading = true;
+        render();
+      }
+      try {
+        const room = await fetchRoomFromFirebase(state.roomCode);
+        state.roomData = room;
+        state.syncError = '';
+      } catch (err) {
+        console.error(err);
+        state.syncError = err.message || '雲端同步失敗，請確認網路連線';
+      } finally {
+        state.loading = false;
+        render();
+      }
+    }
+
+    function render() {
+      const app = document.getElementById('app');
+      if (state.loading && !state.roomData) {
+        app.innerHTML = `
+          <div class="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-4">
+            <div class="text-5xl animate-bounce">🎅</div>
+            <div class="text-base font-black text-[#8B1E1E]">正在連線聖誕空投總部...</div>
+            <p class="text-xs text-stone-500">同步全體成員最新抽籤狀態中，請稍候</p>
+          </div>
+        `;
+        return;
+      }
+
+      if (state.syncError && !state.roomData) {
+        app.innerHTML = `
+          <div class="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-4">
+            <div class="text-5xl">⚠️</div>
+            <div class="text-base font-black text-[#8B1E1E]">雲端資料庫連線異常</div>
+            <p class="text-xs text-stone-600 leading-relaxed">${state.syncError}</p>
+            <button type="button" onclick="syncAndRender(true)" class="px-6 py-3 rounded-2xl bg-[#8B1E1E] text-white font-black text-xs btn-press">重新連線</button>
+          </div>
+        `;
+        return;
+      }
+
+      if (state.view === 'landing') { app.innerHTML = renderLanding(); bindLandingEvents(); }
+      else if (state.view === 'room') {
+        app.innerHTML = renderRoomShell(state.roomData);
+        bindRoomEvents(state.roomData);
+      }
+    }
+
+    // 遊戲規則懶人包
+    function renderRulesCard(budget = 'NT$ 1,000') {
+      return `
+        <div class="rounded-3xl bg-white p-5 card-shadow border border-[#E8DEC8] space-y-4">
+          <div class="flex items-center justify-between border-b border-stone-100 pb-3">
+            <div class="flex items-center gap-2">
+              <span class="text-2xl">📜</span>
+              <h2 class="text-lg font-black text-[#8B1E1E]">遊戲規則懶人包</h2>
+            </div>
+            <span class="rounded-full bg-[#1B4332] px-3 py-1 text-xs font-bold text-white">空中交換禮物</span>
+          </div>
+
+          <div class="rounded-2xl bg-amber-50/90 p-4 border border-amber-200 flex items-center gap-3.5">
+            <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-200/70 text-2xl">💰</div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="text-xs font-black tracking-wide text-amber-900">價格上限</span>
+                <span class="text-base font-black text-[#8B1E1E]">${budget}</span>
+              </div>
+              <div class="mt-1 text-xs font-black text-amber-950 tracking-tight">不要買垃圾, 齁雅郎歡迎超支 ✨</div>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="text-sm font-black text-[#1B4332] flex items-center gap-1.5"><span>🔤</span> 注音關鍵字許願解謎</div>
+            <p class="text-xs leading-relaxed text-stone-600">
+              抽籤後你會看到對方的<strong>名字</strong>與<strong>願望注音開頭</strong>，全憑你對對方的了解與想像力，挑選符合預算的驚喜禮物！
+            </p>
+            <div class="rounded-2xl bg-[#FAF6F0] p-3 text-xs space-y-1.5 border border-[#E8DEC8]">
+              <div class="text-stone-700"><span class="font-bold text-[#8B1E1E]">基礎題型：</span>「ㄖ ㄇ ㄨ ㄡ」➔ 絨毛玩偶</div>
+              <div class="text-stone-700"><span class="font-bold text-[#1B4332]">進階題型：</span>「ㄌ ㄙ ㄉ ㄖ ㄇ ㄨ ㄡ」➔ 綠色的絨毛玩偶</div>
+            </div>
+          </div>
+
+          <div class="space-y-2 pt-1">
+            <div class="text-sm font-black text-[#8B1E1E] flex items-center gap-1.5"><span>💌</span> 空中寄送必附「實體手寫卡片」</div>
+            <p class="text-xs text-stone-600 leading-relaxed">
+              包裹寄到對方手上時，<strong>裡面務必附上一張卡片</strong>寫下這兩件事：
+            </p>
+            <div class="space-y-2">
+              <div class="flex items-start gap-2.5 rounded-2xl bg-red-50/70 p-3 border border-red-100">
+                <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#8B1E1E] text-xs font-bold text-white">1</span>
+                <div class="text-xs font-bold text-stone-800 leading-relaxed">你認為對方的「注音題目」代表什麼禮物？</div>
+              </div>
+              <div class="flex items-start gap-2.5 rounded-2xl bg-emerald-50/70 p-3 border border-emerald-100">
+                <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#1B4332] text-xs font-bold text-white">2</span>
+                <div class="text-xs font-bold text-stone-800 leading-relaxed">寫給禮物主人的一句溫暖聖誕祝福的話 ❤️</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderLanding() {
+      const room = state.roomData;
+      const claimedCount = room ? room.participants.filter(p => p.claimed).length : 0;
+      const totalCount = room ? room.participants.length : 7;
+
+      return `
+        <header class="bg-gradient-to-br from-[#8B1E1E] via-[#7A1818] to-[#1B4332] px-6 pt-9 pb-8 text-white rounded-b-[32px] shadow-lg">
+          <div class="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-bold backdrop-blur-xs mb-3">
+            <span>🎄</span> 空中聖誕交換禮物專屬站
+          </div>
+          <h1 class="text-2xl font-black tracking-tight leading-snug">注音ㄎㄧㄤ猜大會 🎅<br/>聖誕驚喜（嚇）😱 空投站</h1>
+          <p class="mt-2 text-xs text-white/90 leading-relaxed">
+            上班夠累了！選名字 ➔ 填地址/便利商店門市 ➔ 設 PIN 碼，一步到位直接開抽！絕不自抽、雲端即時同步。
+          </p>
+        </header>
+
+        <main class="flex-1 px-5 py-6 space-y-5">
+          <!-- 遊戲規則懶人包置頂 -->
+          ${renderRulesCard(room?.budget || 'NT$ 1,000')}
+
+          <!-- 進入「注音ㄎㄧㄤ猜大會」開抽（不提前曝光名單） -->
+          <div class="rounded-3xl bg-gradient-to-r from-[#1B4332] to-[#265C45] p-5 text-white shadow-md">
+            <div class="flex items-center justify-between">
+              <span class="rounded-full bg-[#D4AF37] px-2.5 py-0.5 text-[11px] font-black text-stone-950">雲端同步連線中</span>
+              <span class="text-xs text-emerald-200 font-mono">進度：${claimedCount}/${totalCount} 人</span>
+            </div>
+            <h2 class="mt-2 text-lg font-black">🎁 進入「注音ㄎㄧㄤ猜大會」開抽</h2>
+            <p class="mt-1 text-xs text-emerald-100 leading-relaxed">
+              點進去從下拉選單認領自己的名字、填寫收件地址/便利商店門市與 4 位數密碼，送出瞬間立刻揭曉你的送禮對象！
+            </p>
+            <button id="enter-official-btn" type="button" class="mt-4 w-full h-12 rounded-2xl bg-white text-[#1B4332] font-black text-sm shadow btn-press flex items-center justify-center gap-2">
+              <span>立即進入認領名字並抽籤</span><span>➔</span>
+            </button>
+          </div>
+        </main>
+      `;
+    }
+
+    function renderRoomShell(room) {
+      const claimedCount = room.participants.filter(p => p.claimed).length;
+      const totalCount = room.participants.length;
+      let contentHtml = '';
+      if (state.activeTab === 'draw') contentHtml = renderTabDraw(room);
+      else if (state.activeTab === 'result') contentHtml = renderTabResult(room);
+      else if (state.activeTab === 'rules') contentHtml = `<div class="space-y-4">${renderRulesCard(room.budget)}</div>`;
+      else if (state.activeTab === 'admin') contentHtml = renderTabAdmin(room);
+
+      return `
+        <header class="bg-gradient-to-r from-[#8B1E1E] to-[#1B4332] px-5 pt-4 pb-4 text-white sticky top-0 z-20 shadow-md">
+          <div class="flex items-center justify-between">
+            <button id="exit-room-btn" type="button" class="rounded-full bg-white/15 px-3 py-1 text-xs font-bold">← 回首頁</button>
+            <div class="flex items-center gap-2">
+              <span class="inline-flex items-center gap-1 rounded-full bg-emerald-500/25 border border-emerald-300/30 px-2.5 py-0.5 text-[11px] font-bold text-emerald-100">
+                <span class="h-1.5 w-1.5 rounded-full bg-emerald-300 animate-pulse"></span>雲端同步
+              </span>
+              <button id="refresh-sync-btn" type="button" class="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-bold btn-press">🔄 更新</button>
+            </div>
+          </div>
+          <h1 class="mt-2.5 text-base font-black leading-tight">${room.title}</h1>
+          <div class="mt-2 flex items-center justify-between text-xs text-white/90">
+            <span>上限：<strong>${room.budget}</strong>（不要買垃圾, 齁雅郎歡迎超支 ✨）</span>
+            <span class="rounded-full bg-white/20 px-2.5 py-0.5 font-bold shrink-0">${claimedCount}/${totalCount} 人</span>
+          </div>
+        </header>
+
+        <main class="flex-1 px-5 py-5 pb-28">${contentHtml}</main>
+
+        <nav class="fixed bottom-0 w-full max-w-[480px] bg-white/95 backdrop-blur-md border-t border-[#E8DEC8] px-2 py-2 grid grid-cols-4 gap-1 z-30 shadow-[0_-4px_16px_rgba(0,0,0,0.05)]">
+          ${renderNavBtn('draw', '🎁', '填資料抽籤')}
+          ${renderNavBtn('result', '🔍', '我的結果')}
+          ${renderNavBtn('rules', '📜', '懶人包')}
+          ${renderNavBtn('admin', '⚙️', '主辦管理')}
+        </nav>
+      `;
+    }
+
+    function renderNavBtn(tab, icon, label) {
+      const active = state.activeTab === tab;
+      return `
+        <button data-tab="${tab}" type="button" class="nav-tab-btn flex flex-col items-center justify-center py-1.5 rounded-2xl transition ${active ? 'bg-red-50 text-[#8B1E1E] font-black' : 'text-stone-500 font-medium'}">
+          <span class="text-lg leading-none">${icon}</span>
+          <span class="text-[11px] mt-1">${label}</span>
+        </button>
+      `;
+    }
+
+    function renderTabDraw(room) {
+      const unclaimed = room.participants.filter(p => !p.claimed);
+      const claimed = room.participants.filter(p => p.claimed);
+
+      return `
+        <div class="space-y-5">
+          <div class="rounded-3xl bg-white p-4 card-shadow border border-[#E8DEC8]">
+            <div class="text-xs font-black text-stone-500 mb-2">目前參加者狀態（每人僅限抽一次）</div>
+            <div class="flex flex-wrap gap-2">
+              ${room.participants.map(p => `
+                <span class="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${p.claimed ? 'bg-emerald-100 text-emerald-900 border border-emerald-200' : 'bg-amber-50 text-amber-900 border border-amber-200'}">
+                  <span>${p.claimed ? '✓' : '⏳'}</span><span>${p.claimed ? p.name : `${p.name} (拖延中)`}</span>
+                </span>
+              `).join('')}
+            </div>
+          </div>
+
+          ${unclaimed.length === 0 ? `
+            <div class="rounded-3xl bg-white p-6 card-shadow border border-[#E8DEC8] text-center space-y-3">
+              <div class="text-4xl">🎉</div>
+              <h2 class="text-lg font-black text-[#1B4332]">7 位全員皆已完成填寫與抽籤！</h2>
+              <p class="text-xs text-stone-600 leading-relaxed">所有人都已經領取自己的聖誕小天使任務囉！請切換到「我的結果」輸入你的名字與 4 位數 PIN 碼查看寄件資訊。</p>
+              <button type="button" onclick="state.activeTab='result'; syncAndRender();" class="w-full h-12 rounded-2xl bg-[#8B1E1E] text-white font-black text-sm btn-press">前往查看我的抽籤結果 ➔</button>
+            </div>
+          ` : `
+            <div class="rounded-3xl bg-white p-5 card-shadow border border-[#E8DEC8] space-y-4">
+              <div class="border-b border-stone-100 pb-3">
+                <div class="inline-block rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-black text-[#8B1E1E] mb-1">上班夠累了！一步到位直接抽</div>
+                <h2 class="text-lg font-black text-stone-900">🎅 填寫地址/便利商店門市並立即抽籤</h2>
+                <p class="text-xs text-stone-500 mt-0.5">送出後立刻揭曉你的送禮對象與注音題目</p>
+              </div>
+
+              <div>
+                <label class="block text-xs font-black text-stone-700 mb-1.5">1. 請選擇你是誰（下拉認領）</label>
+                <select id="draw-name-select" class="w-full h-12 rounded-2xl border border-stone-300 bg-[#FAF6F0] px-4 font-bold text-stone-900 focus:border-[#8B1E1E] focus:outline-none">
+                  <option value="">-- 請點此選擇你的名字 --</option>
+                  ${room.participants.map(p => `<option value="${p.name}" ${p.claimed ? 'disabled' : ''}>${p.claimed ? `${p.name}（✓ 已完成抽籤）` : `${p.name} (拖延中)`}</option>`).join('')}
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-xs font-black text-stone-700 mb-1.5">2. 收件人聯絡手機（09 開頭共 10 碼）</label>
+                <input id="draw-phone" type="tel" maxlength="12" placeholder="例如：0912-345-678" class="w-full h-12 rounded-2xl border border-stone-300 bg-[#FAF6F0] px-4 font-medium focus:border-[#8B1E1E] focus:outline-none" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-black text-stone-700 mb-1.5">3. 收件地址/便利商店門市</label>
+                <input id="draw-address" type="text" placeholder="請填寫完整地址 或 超商＋門市名稱" class="w-full h-12 rounded-2xl border border-stone-300 bg-[#FAF6F0] px-4 font-medium focus:border-[#8B1E1E] focus:outline-none" />
+                <p class="text-[11px] text-stone-500 mt-1">⚠️ 寫便利商店<strong>務必註明門市名稱</strong>（例：7-11 崇德門市），宅配請寫含門牌完整地址</p>
+              </div>
+
+              <div>
+                <label class="block text-xs font-black text-stone-700 mb-1.5">4. 設定個人 4 位數查詢 PIN 碼</label>
+                <input id="draw-pin" type="tel" maxlength="4" placeholder="請設定 4 位數字（例如 5678）" class="w-full h-12 rounded-2xl border border-stone-300 bg-[#FAF6F0] px-4 font-mono font-bold tracking-widest focus:border-[#8B1E1E] focus:outline-none" />
+                <p class="text-[11px] text-stone-500 mt-1">※ 之後回來查詢對象資料或修改自己的地址/便利商店門市需輸入此密碼</p>
+              </div>
+
+              <div class="rounded-2xl bg-sky-50/90 p-3.5 border border-sky-200 space-y-1">
+                <div class="text-xs font-black text-sky-950 flex items-center gap-1.5"><span>🔒</span> 為什麼需要填寫手機與地址/便利商店門市？</div>
+                <p class="text-[11px] leading-relaxed text-sky-900">
+                  本次採用「空中交換禮物」，你填寫的手機與地址/便利商店門市<strong>僅會加密顯示給「抽中你」的那位聖誕小天使</strong>，用於超商交貨便／宅配寄件與到貨通知，其他人與未登入者皆完全無法查看。
+                </p>
+              </div>
+
+              <button id="trigger-draw-btn" type="button" class="w-full h-14 rounded-2xl bg-gradient-to-r from-[#8B1E1E] to-[#A62626] text-white font-black text-base shadow-lg btn-press">
+                🎁 確認送出並立即抽籤！
+              </button>
+            </div>
+          `}
+
+          ${claimed.length > 0 ? `
+            <div class="rounded-2xl bg-white/70 p-4 border border-[#E8DEC8] text-center">
+              <p class="text-xs text-stone-600">已經抽過籤了嗎？請點下方導覽列<strong>「🔍 我的結果」</strong>輸入 PIN 碼查看對象或修改地址/便利商店門市。</p>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function renderTabResult(room) {
+      if (!state.loggedInUser) {
+        return `
+          <div class="rounded-3xl bg-white p-5 card-shadow border border-[#E8DEC8] space-y-4">
+            <div class="text-center space-y-1 pb-2">
+              <div class="text-3xl">🔐</div>
+              <h2 class="text-lg font-black text-[#8B1E1E]">查看我的秘密抽籤結果</h2>
+              <p class="text-xs text-stone-500">只有輸入你設定的 4 位數 PIN 碼才能解鎖查看</p>
+            </div>
+            <div>
+              <label class="block text-xs font-black text-stone-700 mb-1.5">選擇你的名字</label>
+              <select id="login-name-select" class="w-full h-12 rounded-2xl border border-stone-300 bg-[#FAF6F0] px-4 font-bold">
+                <option value="">-- 請選擇你的名字 --</option>
+                ${room.participants.map(p => `<option value="${p.name}">${p.claimed ? p.name : `${p.name} (拖延中，請先至第一頁填寫)`}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-black text-stone-700 mb-1.5">輸入你的 4 位數 PIN 碼</label>
+              <input id="login-pin-input" type="tel" maxlength="4" placeholder="••••" class="w-full h-12 rounded-2xl border border-stone-300 bg-[#FAF6F0] px-4 font-mono text-center text-lg font-bold tracking-[0.5em]" />
+            </div>
+            <button id="login-result-btn" type="button" class="w-full h-13 py-3.5 rounded-2xl bg-[#1B4332] text-white font-black text-sm shadow btn-press">解鎖查看我的送禮對象</button>
+          </div>
+        `;
+      }
+
+      const me = room.participants.find(p => p.name === state.loggedInUser.name);
+      const targetName = room.assignments[me.name];
+      const target = room.participants.find(p => p.name === targetName);
+
+      return `
+        <div class="space-y-5">
+          <div class="flex items-center justify-between rounded-2xl bg-white px-4 py-3 border border-[#E8DEC8]">
+            <div class="text-xs font-bold text-stone-700">👋 嗨，<span class="text-[#8B1E1E] font-black text-sm">${me.name}</span>！這是你的專屬秘密任務</div>
+            <button id="logout-result-btn" type="button" class="text-xs font-bold text-stone-400 underline">切換帳號</button>
+          </div>
+
+          <div class="rounded-3xl bg-gradient-to-b from-[#8B1E1E] to-[#6B1414] p-6 text-white shadow-xl space-y-4">
+            <div class="flex items-center justify-between">
+              <span class="rounded-full bg-white/15 px-3 py-1 text-xs font-bold">你的送禮對象</span>
+              <span class="text-xs text-red-200">上限 ${room.budget}</span>
+            </div>
+
+            <div class="text-center py-2">
+              <div class="text-xs text-red-200 mb-1">你要當這位朋友的聖誕小天使</div>
+              <div class="text-2xl font-black tracking-wide text-[#FDE68A]">🎄 ${target.name} 🎄</div>
+            </div>
+
+            <div class="rounded-2xl bg-white text-stone-900 p-4 space-y-3 shadow-inner">
+              <div class="text-xs font-black text-[#8B1E1E] flex items-center justify-between">
+                <span>🔤 對方的許願注音題目</span>
+                <span class="rounded bg-red-50 px-2 py-0.5 text-[10px]">絕對保密</span>
+              </div>
+              <div class="text-xl font-black text-center py-3 tracking-wider text-stone-900 bg-[#FAF6F0] rounded-xl border border-[#E8DEC8]">
+                ${target.bopomofo}
+              </div>
+
+              <div class="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2">
+                <div class="flex items-start gap-2">
+                  <span class="text-base leading-none">😈</span>
+                  <p id="taunt-quote-text" class="text-xs font-bold text-amber-950 leading-relaxed">${state.currentTaunt}</p>
+                </div>
+                <div class="flex justify-end">
+                  <button id="reroll-taunt-btn" type="button" class="rounded-lg bg-amber-200/80 px-2.5 py-1 text-[10px] font-black text-amber-950 btn-press">🔄 再被嗆一句</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="rounded-2xl bg-black/25 p-4 space-y-2 border border-white/15">
+              <div class="text-xs font-black text-[#FDE68A] flex items-center justify-between">
+                <span>📦 空中寄件資訊（地址/便利商店門市）</span>
+                ${target.claimed ? `<button id="copy-shipping-btn" type="button" class="rounded-lg bg-white text-[#8B1E1E] px-2.5 py-1 text-[11px] font-black btn-press">一鍵複製資料</button>` : ''}
+              </div>
+
+              ${target.claimed ? `
+                <div class="text-xs space-y-1 text-white/95 pt-1">
+                  <div><span class="text-white/60">收件人：</span><strong>${target.name}</strong></div>
+                  <div><span class="text-white/60">聯絡手機：</span><strong class="font-mono">${target.phone}</strong></div>
+                  <div class="leading-relaxed"><span class="text-white/60">地址/門市：</span><strong>${target.address}</strong></div>
+                </div>
+              ` : `
+                <div class="rounded-xl bg-amber-500/20 border border-amber-300/40 p-3 text-xs text-amber-100 leading-relaxed">
+                  ⏳ <strong>${target.name} (拖延中)，尚未填寫地址/便利商店門市（主辦人催促中）</strong><br/>
+                  你可以先靠腦洞解讀「${target.bopomofo}」準備 ${room.budget} 的禮物（不要買垃圾, 齁雅郎歡迎超支 ✨），等對方填好再點右上角「🔄 更新」回來複製地址寄出！
+                </div>
+              `}
+            </div>
+          </div>
+
+          <div class="rounded-3xl bg-white p-5 card-shadow border border-[#E8DEC8] space-y-2.5">
+            <div class="text-sm font-black text-[#1B4332]">💌 寄出前別忘了附上實體卡片！</div>
+            <ul class="text-xs text-stone-700 space-y-1.5 leading-relaxed list-disc pl-4">
+              <li><strong>任務 1：</strong>寫下你硬湊出來的「<strong>${target.bopomofo}</strong>」到底是什麼禮物？</li>
+              <li><strong>任務 2：</strong>寫給 <strong>${target.name}</strong> 一句溫暖的聖誕祝福的話。</li>
+            </ul>
+          </div>
+
+          <div class="rounded-3xl bg-white p-5 card-shadow border border-[#E8DEC8] space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-black text-stone-800">✏️ 修改我的收件資料</h3>
+              <span class="text-[11px] text-emerald-700 font-bold">即時同步給你的小天使</span>
+            </div>
+            <p class="text-[11px] text-stone-500">填錯地址/便利商店門市嗎？在這裡更新後，抽中你的人會立刻看到最新資料（名字、PIN 碼與抽籤結果無法修改）。</p>
+            <div>
+              <label class="block text-[11px] font-bold text-stone-600 mb-1">我的手機號碼（09 開頭 10 碼）</label>
+              <input id="edit-my-phone" type="tel" maxlength="12" value="${me.phone}" class="w-full h-11 rounded-xl border border-stone-300 bg-[#FAF6F0] px-3.5 text-sm font-medium" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-stone-600 mb-1">我的收件地址/便利商店門市（寫超商記得給門市）</label>
+              <input id="edit-my-address" type="text" value="${me.address}" class="w-full h-11 rounded-xl border border-stone-300 bg-[#FAF6F0] px-3.5 text-sm font-medium" />
+            </div>
+            <button id="save-my-info-btn" type="button" class="w-full h-11 rounded-xl bg-stone-800 text-white font-bold text-xs btn-press">儲存更新我的收件資訊</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderTabAdmin(room) {
+      return `
+        <div class="space-y-4">
+          <div class="rounded-3xl bg-white p-5 card-shadow border border-[#E8DEC8] space-y-4">
+            <div class="flex items-center justify-between">
+              <h2 class="text-lg font-black text-stone-800">⚙️ 主辦人進度追蹤</h2>
+              <span class="text-xs font-bold text-stone-500">截止日：${room.deadline}</span>
+            </div>
+            <p class="text-xs text-stone-600 leading-relaxed">
+              為確保遊戲樂趣，<strong>主辦人也無法在此偷看配對結果與他人題目</strong>。你可以在這裡查看誰還在拖延並進行催促。
+            </p>
+            <div class="divide-y divide-stone-100 border rounded-2xl border-stone-200 overflow-hidden">
+              ${room.participants.map((p, idx) => `
+                <div class="p-3.5 bg-white flex items-center justify-between gap-2">
+                  <div>
+                    <div class="font-black text-sm text-stone-800 flex items-center gap-2">
+                      <span>${p.claimed ? p.name : `${p.name} (拖延中)`}</span>
+                      ${p.claimed ? '<span class="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">已完成填寫與抽籤</span>' : '<span class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">尚未填寫</span>'}
+                    </div>
+                    <div class="text-[11px] text-stone-500 mt-0.5">${p.claimed ? `登記時間：${p.claimedAt}` : '請主辦方千又催促對方進入網站抽籤'}</div>
+                  </div>
+                  ${p.claimed ? `<button data-reset-idx="${idx}" data-reset-name="${p.name}" type="button" class="admin-reset-user-btn shrink-0 rounded-xl border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-bold text-[#8B1E1E] btn-press">重設個資</button>` : ''}
+                </div>
+              `).join('')}
+            </div>
+
+            <div class="rounded-2xl bg-[#FAF6F0] p-3.5 border border-[#E8DEC8] space-y-2">
+              <div class="text-xs font-black text-stone-700">📤 分享給朋友的群組邀請文案</div>
+              <textarea id="invite-copy-text" rows="5" readonly class="w-full rounded-xl border border-stone-200 bg-white p-2.5 text-xs text-stone-700 leading-relaxed">🎄 注音ㄎㄧㄤ猜大會 🎅 聖誕驚喜（嚇）😱 空投站開抽囉！
+價格上限：${room.budget}（不要買垃圾, 齁雅郎歡迎超支 ✨）
+上班夠累了！請大家有空就進去選自己的名字、填寫地址/便利商店門市（寫超商記得給門市）並設定 4 位數密碼，送出瞬間就能看到你抽中誰與注音題目囉！</textarea>
+              <button id="copy-invite-btn" type="button" class="w-full h-11 rounded-xl bg-[#1B4332] text-white font-bold text-xs btn-press">複製群組邀請訊息</button>
+            </div>
+
+            <div class="pt-2 border-t border-stone-100">
+              <button id="admin-full-reset-btn" type="button" class="w-full py-2.5 rounded-xl border border-stone-300 text-stone-500 font-bold text-xs hover:bg-stone-100 btn-press">
+                🔄 全部清空並重新洗牌配對（測試完正式開局前用）
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function bindLandingEvents() {
+      document.getElementById('enter-official-btn').onclick = async () => {
+        state.view = 'room';
+        state.activeTab = 'draw';
+        state.loggedInUser = null;
+        await syncAndRender(false);
+      };
+    }
+
+    function bindRoomEvents(room) {
+      document.getElementById('exit-room-btn').onclick = async () => {
+        state.view = 'landing';
+        state.loggedInUser = null;
+        await syncAndRender(false);
+      };
+
+      document.getElementById('refresh-sync-btn').onclick = async () => {
+        showToast('🔄 正在同步雲端最新狀態...');
+        await syncAndRender(false);
+        showToast('✅ 已同步至最新進度！');
+      };
+
+      document.querySelectorAll('.nav-tab-btn').forEach(btn => {
+        btn.onclick = async () => {
+          state.activeTab = btn.dataset.tab;
+          if (state.activeTab === 'result') state.currentTaunt = getRandomTaunt(state.currentTaunt);
+          await syncAndRender(false);
+        };
+      });
+
+      const triggerDrawBtn = document.getElementById('trigger-draw-btn');
+      if (triggerDrawBtn) {
+        triggerDrawBtn.onclick = () => {
+          const name = document.getElementById('draw-name-select').value;
+          const rawPhone = document.getElementById('draw-phone').value;
+          const rawAddress = document.getElementById('draw-address').value;
+          const pin = document.getElementById('draw-pin').value.trim();
+
+          if (!name) return showToast('請先從下拉選單選擇你的名字！');
+
+          const phoneCheck = validatePhone(rawPhone);
+          if (!phoneCheck.valid) return showToast(phoneCheck.msg);
+
+          const addrCheck = validateAddressOrStore(rawAddress);
+          if (!addrCheck.valid) return showToast(addrCheck.msg);
+
+          if (!/^\d{4}$/.test(pin)) return showToast('請設定 4 位數字的查詢 PIN 碼！');
+
+          state.pendingClaim = {
+            name,
+            phone: phoneCheck.formatted,
+            address: addrCheck.formatted,
+            pin
+          };
+          const modal = document.getElementById('confirm-modal');
+          document.getElementById('confirm-modal-text').innerHTML = `
+            你確定你是「<span class="text-lg font-black text-[#8B1E1E]">${name}</span>」，<br/>
+            且收件資訊都沒寫錯嗎？
+            <div class="mt-2 rounded-xl bg-stone-100 p-2.5 text-left text-xs text-stone-700 space-y-1">
+              <div>📱 手機：<strong class="font-mono">${phoneCheck.formatted}</strong></div>
+              <div>📦 地址/門市：<strong>${addrCheck.formatted}</strong></div>
+            </div>
+          `;
+          document.getElementById('confirm-modal-taunt').textContent = getRandomConfirmTaunt();
+          modal.classList.remove('hidden'); modal.classList.add('flex');
+        };
+      }
+
+      const loginResultBtn = document.getElementById('login-result-btn');
+      if (loginResultBtn) {
+        loginResultBtn.onclick = async () => {
+          const name = document.getElementById('login-name-select').value;
+          const pin = document.getElementById('login-pin-input').value.trim();
+          if (!name) return showToast('請選擇你的名字！');
+
+          loginResultBtn.disabled = true;
+          loginResultBtn.textContent = '驗證並同步雲端資料中...';
+          try {
+            const latestRoom = await fetchRoomFromFirebase(state.roomCode);
+            state.roomData = latestRoom;
+            const user = latestRoom.participants.find(p => p.name === name);
+            if (!user || !user.claimed) {
+              showToast('你還在拖延中喔！請先到第一頁填資料抽籤');
+              render();
+              return;
+            }
+            if (user.pin !== pin) {
+              showToast('PIN 碼錯誤，請重新輸入！');
+              render();
+              return;
+            }
+            state.loggedInUser = { name, pin };
+            state.currentTaunt = getRandomTaunt(state.currentTaunt);
+            render();
+          } catch (e) {
+            showToast('網路連線異常，請再試一次！');
+            render();
+          }
+        };
+      }
+
+      const rerollTauntBtn = document.getElementById('reroll-taunt-btn');
+      if (rerollTauntBtn) {
+        rerollTauntBtn.onclick = () => {
+          state.currentTaunt = getRandomTaunt(state.currentTaunt);
+          const el = document.getElementById('taunt-quote-text');
+          if (el) el.textContent = state.currentTaunt;
+        };
+      }
+
+      const logoutBtn = document.getElementById('logout-result-btn');
+      if (logoutBtn) logoutBtn.onclick = () => { state.loggedInUser = null; render(); };
+
+      const copyShipBtn = document.getElementById('copy-shipping-btn');
+      if (copyShipBtn) {
+        copyShipBtn.onclick = () => {
+          const me = room.participants.find(p => p.name === state.loggedInUser.name);
+          const target = room.participants.find(p => p.name === room.assignments[me.name]);
+          const text = `【聖誕交換禮物寄件資料】\n收件人：${target.name}\n手機：${target.phone}\n地址/便利商店門市：${target.address}`;
+          navigator.clipboard?.writeText(text); showToast('已複製收件人電話與地址/便利商店門市！');
+        };
+      }
+
+      const saveMyInfoBtn = document.getElementById('save-my-info-btn');
+      if (saveMyInfoBtn) {
+        saveMyInfoBtn.onclick = async () => {
+          const rawPhone = document.getElementById('edit-my-phone').value;
+          const rawAddress = document.getElementById('edit-my-address').value;
+
+          const phoneCheck = validatePhone(rawPhone);
+          if (!phoneCheck.valid) return showToast(phoneCheck.msg);
+
+          const addrCheck = validateAddressOrStore(rawAddress);
+          if (!addrCheck.valid) return showToast(addrCheck.msg);
+
+          saveMyInfoBtn.disabled = true;
+          saveMyInfoBtn.textContent = '儲存並同步雲端中...';
+          try {
+            const idx = room.participants.findIndex(p => p.name === state.loggedInUser.name);
+            await patchParticipantInFirebase(room.code, idx, {
+              phone: phoneCheck.formatted,
+              address: addrCheck.formatted
+            });
+            showToast('✅ 已更新你的收件資料並同步給小天使！');
+            await syncAndRender(false);
+          } catch (e) {
+            showToast('儲存失敗，請檢查網路連線後重試！');
+            saveMyInfoBtn.disabled = false;
+            saveMyInfoBtn.textContent = '儲存更新我的收件資訊';
+          }
+        };
+      }
+
+      document.querySelectorAll('.admin-reset-user-btn').forEach(btn => {
+        btn.onclick = async () => {
+          const targetName = btn.dataset.resetName;
+          const idx = Number(btn.dataset.resetIdx);
+          const pwd = prompt(`請輸入主辦人管理密碼以重設「${targetName}」的收件資料：`);
+          if (pwd === null) return;
+          if (pwd !== room.adminPin) return showToast('主辦人密碼錯誤！');
+
+          try {
+            await patchParticipantInFirebase(room.code, idx, {
+              claimed: false,
+              pin: '',
+              phone: '',
+              address: '',
+              claimedAt: ''
+            });
+            if (state.loggedInUser?.name === targetName) state.loggedInUser = null;
+            showToast(`已重設「${targetName}」的資料，可重新登記！`);
+            await syncAndRender(false);
+          } catch (e) {
+            showToast('重設失敗，請稍後再試！');
+          }
+        };
+      });
+
+      const fullResetBtn = document.getElementById('admin-full-reset-btn');
+      if (fullResetBtn) {
+        fullResetBtn.onclick = async () => {
+          const pwd = prompt('確定要清空全部 7 人的抽籤紀錄並重新隨機洗牌配對嗎？請輸入主辦人管理密碼：');
+          if (pwd === null) return;
+          if (pwd !== room.adminPin) return showToast('主辦人密碼錯誤！');
+
+          try {
+            const freshRoom = createOfficialRoomData();
+            await saveFullRoomToFirebase(freshRoom);
+            state.loggedInUser = null;
+            state.activeTab = 'draw';
+            showToast('🎉 已全部清空並重新完成完全錯排洗牌！');
+            await syncAndRender(false);
+          } catch (e) {
+            showToast('重置失敗，請稍後再試！');
+          }
+        };
+      }
+
+      const copyInviteBtn = document.getElementById('copy-invite-btn');
+      if (copyInviteBtn) {
+        copyInviteBtn.onclick = () => {
+          navigator.clipboard?.writeText(document.getElementById('invite-copy-text').value);
+          showToast('已複製群組邀請文案！');
+        };
+      }
+    }
+
+    document.getElementById('modal-cancel-btn').onclick = () => {
+      const modal = document.getElementById('confirm-modal');
+      modal.classList.add('hidden'); modal.classList.remove('flex'); state.pendingClaim = null;
+    };
+
+    document.getElementById('modal-confirm-btn').onclick = async () => {
+      const confirmBtn = document.getElementById('modal-confirm-btn');
+      const modal = document.getElementById('confirm-modal');
+      if (!state.pendingClaim) return;
+
+      const { name, phone, address, pin } = state.pendingClaim;
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = '雲端鎖定中...';
+
+      try {
+        // 先抓取最新雲端狀態，防止兩人同時搶同一個名字
+        const latestRoom = await fetchRoomFromFirebase(state.roomCode);
+        const idx = latestRoom.participants.findIndex(p => p.name === name);
+        if (idx === -1 || latestRoom.participants[idx].claimed) {
+          modal.classList.add('hidden'); modal.classList.remove('flex');
+          state.pendingClaim = null;
+          showToast('⚠️ 慢了一步！此名字剛剛已被登記過囉！');
+          await syncAndRender(false);
+          return;
+        }
+
+        const now = new Date();
+        const timeStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+        await patchParticipantInFirebase(latestRoom.code, idx, {
+          claimed: true,
+          phone,
+          address,
+          pin,
+          claimedAt: timeStr
+        });
+
+        modal.classList.add('hidden'); modal.classList.remove('flex');
+        state.loggedInUser = { name, pin };
+        state.pendingClaim = null;
+        state.currentTaunt = getRandomTaunt();
+        state.activeTab = 'result';
+        showToast('🎉 抽籤成功！已為你揭曉送禮對象');
+        await syncAndRender(false);
+      } catch (err) {
+        showToast('網路連線失敗，請再按一次確定！');
+      } finally {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = '沒錯，開抽！';
+      }
+    };
+
+    function initSnow() {
+      const container = document.getElementById('snow-container');
+      const symbols = ['❄', '✦', '•'];
+      for (let i = 0; i < 18; i++) {
+        const flake = document.createElement('div');
+        flake.className = 'snowflake';
+        flake.textContent = symbols[i % symbols.length];
+        flake.style.left = Math.random() * 100 + 'vw';
+        flake.style.fontSize = (10 + Math.random() * 12) + 'px';
+        flake.style.animationDuration = (8 + Math.random() * 10) + 's';
+        flake.style.animationDelay = (-Math.random() * 10) + 's';
+        container.appendChild(flake);
+      }
+    }
+
+    initSnow();
+    syncAndRender(true);
+  </script>
+</body>
+</html>
